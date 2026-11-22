@@ -51,12 +51,6 @@ go test ./internal/filtering
 go test ./internal/home -run 'Test(ACME|HTTPSCertificateRotation)'
 ```
 
-这些是真实配置或测试文件对应的入口，不表示本次文档接入已经运行通过。浏览器测试使用 `npm --prefix client run test:e2e`，需要对应的浏览器和测试服务环境；涉及页面时结合实际页面验收。Linux 证书托管还需要目标系统验证，Windows 构建成功不能证明其运行成功。
+浏览器测试使用 `npm --prefix client run test:e2e`，需要对应的浏览器和测试服务环境；涉及页面时结合实际页面验收。Linux 证书托管还需要目标系统验证，Windows 构建成功不能证明其运行成功。
 
-项目已有 `make md-lint`，但 [md-lint.sh](scripts/make/md-lint.sh) 的固定文件清单未覆盖本次新增说明及根 README；检查这些文件时应显式指定文件。纯文档改动无需启动服务或执行完整业务测试。
-
-## 开发导航
-
-- [工作约定](docs/workflow.md)：文档、规格、任务与 Git 入口。
-- [UI 规范](DESIGN.md)与[现用前端说明](client/README.md)。
-- [运营商重写](internal/filtering/README.md)与[证书托管](internal/home/managed-acme.md)：实现边界、持久化、接口和验证缺口。
+项目已有 `make md-lint`，但 [md-lint.sh](scripts/make/md-lint.sh) 的固定文件清单未覆盖根 README 和本文件；检查它们时应显式指定文件。

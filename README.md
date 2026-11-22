@@ -87,10 +87,4 @@ sudo systemctl start AdGuardHome
 systemctl is-active AdGuardHome
 ```
 
-## 开发与维护
-
-从[本地构建说明](LOCAL_BUILD.md)进入开发流程，文档和任务维护遵循[工作约定](docs/workflow.md)。当前构建使用[经典前端 client](client/README.md)，界面修改遵循根 [DESIGN.md](DESIGN.md)。
-
-定制功能实现见[运营商 DNS 重写](internal/filtering/README.md)和[证书托管](internal/home/managed-acme.md)。上游技术资料保留在 [AGHTechDoc.md](AGHTechDoc.md)，接口契约见 [OpenAPI](openapi/README.md)。本次接入文档覆盖当前定制功能和构建入口，不表示对全部上游模块、`client_v2` 或实验后端完成了源码审查。
-
 项目沿用上游 GPL-3.0 许可证。[许可证](LICENSE.txt) · [上游 AdGuard Home](https://github.com/AdguardTeam/AdGuardHome) · [上游使用文档](https://github.com/AdguardTeam/AdGuardHome/wiki)
