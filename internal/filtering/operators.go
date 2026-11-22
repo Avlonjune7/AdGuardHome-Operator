@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/AdguardTeam/golibs/netutil"
 	"github.com/google/renameio/v2/maybe"
 )
 
@@ -22,54 +23,101 @@ import (
 type Operator string
 
 const (
-	operatorMobile  Operator = "cmcc"
-	operatorUnicom  Operator = "unicom"
-	operatorTelecom Operator = "chinanet"
+	operatorMobile   Operator = "cmcc"
+	operatorUnicom   Operator = "unicom"
+	operatorTelecom  Operator = "chinanet"
+	operatorOverseas Operator = "overseas"
 )
 
 func (o Operator) valid() bool {
-	return o == "" || o == operatorMobile || o == operatorUnicom || o == operatorTelecom
+	switch o {
+	case "", operatorMobile, operatorUnicom, operatorTelecom, operatorOverseas:
+		return true
+	default:
+		return false
+	}
 }
 
 var operatorNames = []Operator{operatorMobile, operatorUnicom, operatorTelecom}
+
+// operatorChinaMatch is the country membership bit in the prefix index.
+const operatorChinaMatch uint8 = 1 << 7
+
+var (
+	operatorIPv6GlobalUnicast = netip.MustParsePrefix("2000::/3")
+	// Special-purpose ranges missing from golibs v0.35.15.
+	operatorAdditionalSpecialPrefixes = [...]netip.Prefix{
+		netip.MustParsePrefix("192.31.196.0/24"), // AS112-v4.
+		netip.MustParsePrefix("192.52.193.0/24"), // AMT.
+		netip.MustParsePrefix("192.175.48.0/24"), // Direct Delegation AS112.
+		netip.MustParsePrefix("3fff::/20"),       // RFC 9637 documentation space.
+	}
+)
 
 // operatorSnapshot is persisted as one file so partial downloads never replace
 // a working database.  Prefixes shared by operators are deliberately ambiguous.
 type operatorSnapshot struct {
 	Updated time.Time                   `json:"updated"`
 	Lists   map[Operator][]netip.Prefix `json:"lists"`
-	index   map[netip.Prefix]uint8
+	// China is nil in snapshots saved before overseas classification was added.
+	China []netip.Prefix `json:"china,omitempty"`
+	index map[netip.Prefix]uint8
 }
 
 func (s *operatorSnapshot) prepare() error {
 	s.index = make(map[netip.Prefix]uint8)
 	for i, name := range operatorNames {
-		if len(s.Lists[name]) == 0 {
-			return fmt.Errorf("empty operator list: %s", name)
+		if err := s.addPrefixes(s.Lists[name], 1<<i); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
 		}
-		for _, p := range s.Lists[name] {
-			if !p.IsValid() || p.Bits() == 0 || p.Addr().Is4In6() {
-				return fmt.Errorf("invalid operator prefix")
-			}
-			s.index[p.Masked()] |= 1 << i
+	}
+	if s.China != nil {
+		if err := s.addPrefixes(s.China, operatorChinaMatch); err != nil {
+			return fmt.Errorf("china: %w", err)
 		}
 	}
 	return nil
 }
 
+func (s *operatorSnapshot) addPrefixes(prefixes []netip.Prefix, match uint8) error {
+	if len(prefixes) == 0 {
+		return fmt.Errorf("empty operator list")
+	}
+	for _, p := range prefixes {
+		if !p.IsValid() || p.Bits() == 0 || p.Addr().Is4In6() {
+			return fmt.Errorf("invalid operator prefix")
+		}
+		s.index[p.Masked()] |= match
+	}
+	return nil
+}
+
 func (s *operatorSnapshot) lookup(ip netip.Addr) Operator {
-	if s == nil || !ip.IsValid() {
+	if s == nil {
 		return ""
 	}
-	ip = ip.Unmap()
+	ip = ip.Unmap().WithZone("")
+	if !ip.IsGlobalUnicast() || netutil.IsSpecialPurpose(ip) ||
+		ip.Is6() && !operatorIPv6GlobalUnicast.Contains(ip) {
+		return ""
+	}
+	for _, prefix := range operatorAdditionalSpecialPrefixes {
+		if prefix.Contains(ip) {
+			return ""
+		}
+	}
 	var matches uint8
 	for bits := ip.BitLen(); bits > 0; bits-- {
 		matches |= s.index[netip.PrefixFrom(ip, bits).Masked()]
 	}
+	operatorMatches := matches &^ operatorChinaMatch
 	for i, name := range operatorNames {
-		if matches == 1<<i {
+		if operatorMatches == 1<<i {
 			return name
 		}
+	}
+	if matches == 0 && len(s.China) != 0 {
+		return operatorOverseas
 	}
 	return ""
 }
@@ -156,21 +204,17 @@ func (db *operatorDB) status() operatorDBStatus {
 func (db *operatorDB) refresh(ctx context.Context) error {
 	s := &operatorSnapshot{Updated: time.Now().UTC(), Lists: make(map[Operator][]netip.Prefix)}
 	for _, name := range operatorNames {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-			"https://gaoyifan.github.io/china-operator-ip/"+string(name)+"46.txt", nil)
+		prefixes, err := db.downloadList(ctx, string(name))
 		if err != nil {
 			return err
-		}
-		resp, err := db.client.Do(req)
-		if err != nil {
-			return err
-		}
-		prefixes, err := readOperatorList(resp)
-		if err != nil {
-			return fmt.Errorf("%s: %w", name, err)
 		}
 		s.Lists[name] = prefixes
 	}
+	china, err := db.downloadList(ctx, "china")
+	if err != nil {
+		return err
+	}
+	s.China = china
 	if err := s.prepare(); err != nil {
 		return err
 	}
@@ -186,6 +230,23 @@ func (db *operatorDB) refresh(ctx context.Context) error {
 	}
 	db.snapshot.Store(s)
 	return nil
+}
+
+func (db *operatorDB) downloadList(ctx context.Context, name string) ([]netip.Prefix, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		"https://gaoyifan.github.io/china-operator-ip/"+name+"46.txt", nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := db.client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	prefixes, err := readOperatorList(resp)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", name, err)
+	}
+	return prefixes, nil
 }
 
 func readOperatorList(resp *http.Response) ([]netip.Prefix, error) {

@@ -1,6 +1,6 @@
 # AdGuard Home 运营商定制版
 
-基于 AdGuard Home 正式版 **v0.107.80**，使用简体中文管理界面。可以给同一域名分别设置中国移动、中国联通、中国电信和默认解析地址，也可以在查询日志里查看客户端 IP 所属的运营商。当前部署版本为 `v0.107.80+operator.7`。
+基于 AdGuard Home 正式版 **v0.107.80**，使用简体中文管理界面。可以给同一域名分别设置中国移动、中国联通、中国电信、海外和默认解析地址，也可以在查询日志里查看客户端 IP 的来源分类。已有文档记录的定制版本标记为 `v0.107.80+operator.7`；实际部署版本以目标程序的 `--version` 输出为准，仓库新增功能须构建并部署后才能使用。
 
 ## 在新 Linux 服务器上安装
 
@@ -34,7 +34,11 @@ curl -fsSL https://github.com/Avlonjune7/AdGuardHome-Operator/releases/latest/do
 
 ## 配置运营商 DNS 重写
 
-打开「过滤器 → DNS 重写」，给业务域名添加一条默认记录，再按需为同一域名添加中国移动、中国联通和中国电信的目标 IP。只配置默认记录时，各运营商都会收到默认地址。
+打开「过滤器 → DNS 重写」，给业务域名添加一条默认记录，再按需为同一域名添加中国移动、中国联通、中国电信和海外的目标 IP。只配置默认记录时，各来源都会收到默认地址。
+
+“海外”表示未命中三家运营商、且不在数据源中国地址集合内的公网 IP，不是精确地理定位。国内其他网络、内网与特殊用途地址、无法可靠分类的来源继续走默认；没有适用的海外规则时也回退默认。IPv4 和 IPv6 均参与识别，A、AAAA 按各自规则回退。
+
+海外分类复用现有「运营商 IP 库」更新面板，随三家运营商库一起下载中国地址集合。旧缓存尚未包含中国集合时仍可识别三家运营商，其余走默认；成功更新后启用海外识别，无需重新创建原规则。
 
 运营商识别使用 AdGuard Home 看到的客户端来源 IP。若查询经过公共递归 DNS 或代理转发，请在「查询日志 → 客户端」核对实际来源。IP 命中运营商库时会显示中文名称，未识别时只显示地址。运营商数据默认每 24 小时更新，下载失败会继续使用上次成功加载的数据。[运营商 IP 库](https://github.com/gaoyifan/china-operator-ip)
 
@@ -82,5 +86,11 @@ sudo cp -a "$backup/AdGuardHome" "$backup/AdGuardHome.yaml" "$app/"
 sudo systemctl start AdGuardHome
 systemctl is-active AdGuardHome
 ```
+
+## 开发与维护
+
+从[本地构建说明](LOCAL_BUILD.md)进入开发流程，文档和任务维护遵循[工作约定](docs/workflow.md)。当前构建使用[经典前端 client](client/README.md)，界面修改遵循根 [DESIGN.md](DESIGN.md)。
+
+定制功能实现见[运营商 DNS 重写](internal/filtering/README.md)和[证书托管](internal/home/managed-acme.md)。上游技术资料保留在 [AGHTechDoc.md](AGHTechDoc.md)，接口契约见 [OpenAPI](openapi/README.md)。本次接入文档覆盖当前定制功能和构建入口，不表示对全部上游模块、`client_v2` 或实验后端完成了源码审查。
 
 项目沿用上游 GPL-3.0 许可证。[许可证](LICENSE.txt) · [上游 AdGuard Home](https://github.com/AdguardTeam/AdGuardHome) · [上游使用文档](https://github.com/AdguardTeam/AdGuardHome/wiki)

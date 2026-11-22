@@ -2320,9 +2320,9 @@
           'example': 'cli123'
           'type': 'string'
         'client_operator':
-          'description': 'Network matching the logged client IP in the current operator database.'
+          'description': 'Network matching the logged client IP in the current address database. Overseas means a public IP outside the China address set, without an operator match.'
           'type': 'string'
-          'enum': ['cmcc', 'unicom', 'chinanet']
+          'enum': ['cmcc', 'unicom', 'chinanet', 'overseas']
         'client_info':
           '$ref': '#/components/schemas/QueryLogItemClient'
         'client_proto':
@@ -3129,9 +3129,9 @@
       'properties':
         'operator':
           'type': 'string'
-          'enum': ['', 'cmcc', 'unicom', 'chinanet']
+          'enum': ['', 'cmcc', 'unicom', 'chinanet', 'overseas']
           'default': ''
-          'description': 'Client source-IP operator. Empty or omitted selects the default line.'
+          'description': 'Client source-IP network. Overseas means a public IP outside the China address set, without an operator match. Empty or omitted selects the fallback line, also used when no matching network rule applies.'
         'domain':
           'type': 'string'
           'description': 'Domain name'
