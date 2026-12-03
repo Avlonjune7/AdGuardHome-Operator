@@ -1186,6 +1186,58 @@
       'responses':
         '200':
           'description': 'OK.'
+  '/rewrite/operator/lookup':
+    'get':
+      'tags': ['rewrite']
+      'operationId': 'rewriteOperatorLookup'
+      'summary': 'Look up the automatic and effective lines for a client IP'
+      'parameters':
+        - '$ref': '#/components/parameters/RewriteClientIP'
+      'responses':
+        '200':
+          'description': 'Current selection before domain and query-type fallback.'
+          'content':
+            'application/json':
+              'schema': {'$ref': '#/components/schemas/RewriteOperatorLookup'}
+        '400': {'description': 'Invalid client IP.'}
+  '/rewrite/operator/overrides':
+    'get':
+      'tags': ['rewrite']
+      'operationId': 'rewriteOperatorOverridesList'
+      'summary': 'List manual single-IP line assignments'
+      'responses':
+        '200':
+          'description': 'Saved assignments.'
+          'content':
+            'application/json':
+              'schema':
+                'type': 'array'
+                'items': {'$ref': '#/components/schemas/RewriteOperatorOverride'}
+  '/rewrite/operator/overrides/update':
+    'put':
+      'tags': ['rewrite']
+      'operationId': 'rewriteOperatorOverrideSet'
+      'summary': 'Create or replace one client IP assignment'
+      'requestBody':
+        'required': true
+        'content':
+          'application/json':
+            'schema': {'$ref': '#/components/schemas/RewriteOperatorOverride'}
+      'responses':
+        '204': {'description': 'Assignment saved.'}
+        '400': {'description': 'Invalid IP or operator.'}
+        '500': {'description': 'Could not persist the assignment.'}
+  '/rewrite/operator/overrides/delete':
+    'delete':
+      'tags': ['rewrite']
+      'operationId': 'rewriteOperatorOverrideDelete'
+      'summary': 'Remove a single-IP assignment and resume automatic selection'
+      'parameters':
+        - '$ref': '#/components/parameters/RewriteClientIP'
+      'responses':
+        '204': {'description': 'Automatic selection restored.'}
+        '400': {'description': 'Invalid client IP.'}
+        '500': {'description': 'Could not persist the change.'}
   '/rewrite/settings':
     'get':
       'tags':
@@ -1451,6 +1503,13 @@
       - 'global'
 
 'components':
+  'parameters':
+    'RewriteClientIP':
+      'name': 'ip'
+      'in': 'query'
+      'required': true
+      'description': 'One source IPv4 or IPv6 address.'
+      'schema': {'type': 'string'}
   'requestBodies':
     'TlsConfig':
       'content':
@@ -3147,6 +3206,26 @@
             preserves previous value.
           'example': true
           'default': true
+    'RewriteOperator':
+      'type': 'string'
+      'enum': ['', 'cmcc', 'unicom', 'chinanet', 'overseas']
+    'RewriteOperatorOverride':
+      'type': 'object'
+      'required': ['ip', 'operator']
+      'properties':
+        'ip': {'type': 'string'}
+        'operator':
+          'description': 'An explicit empty string forces the default line.'
+          'allOf':
+            - '$ref': '#/components/schemas/RewriteOperator'
+    'RewriteOperatorLookup':
+      'type': 'object'
+      'required': ['ip', 'automatic', 'effective', 'overridden']
+      'properties':
+        'ip': {'type': 'string'}
+        'automatic': {'$ref': '#/components/schemas/RewriteOperator'}
+        'effective': {'$ref': '#/components/schemas/RewriteOperator'}
+        'overridden': {'type': 'boolean'}
     'RewriteSettings':
       'type': 'object'
       'description': 'DNS rewrite settings'

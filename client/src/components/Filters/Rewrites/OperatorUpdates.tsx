@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import api from '../../../api/Api';
 import type { RewritesData } from '../../../initialState';
+import { OperatorOverrides } from './OperatorOverrides';
 
 type Props = {
     db: RewritesData['settings']['operator_db'];
@@ -100,6 +101,7 @@ export const OperatorUpdates = ({ db, refresh }: Props) => {
                         <p className="mt-2 mb-0">下次更新后会在这里记录结果。</p>
                     )}
                 </details>
+                <OperatorOverrides />
             </div>
         </section>
     );

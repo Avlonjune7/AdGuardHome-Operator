@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -217,6 +218,21 @@ type doHConfig struct {
 
 	// InsecureEnabled allows DoH queries via unencrypted HTTP.
 	InsecureEnabled bool `yaml:"insecure_enabled"`
+}
+
+// effectiveRoutes adds the short aliases for enabled standard DoH routes.
+// Deriving them at runtime also covers configurations saved before /ai existed.
+func (c *doHConfig) effectiveRoutes() (routes []string) {
+	routes = slices.Clone(c.Routes)
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		standard := method + " /dns-query"
+		alias := method + " /ai"
+		if slices.Contains(routes, standard) && !slices.Contains(routes, alias) {
+			routes = append(routes, alias)
+		}
+	}
+
+	return routes
 }
 
 // dnsConfig is a block with DNS configuration params.

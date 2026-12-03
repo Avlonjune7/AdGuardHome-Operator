@@ -124,6 +124,7 @@ func (s *operatorSnapshot) lookup(ip netip.Addr) Operator {
 
 type operatorDB struct {
 	snapshot  atomic.Pointer[operatorSnapshot]
+	overrides atomic.Pointer[operatorOverrides]
 	mu        sync.Mutex
 	lastError string
 	state     operatorUpdateState

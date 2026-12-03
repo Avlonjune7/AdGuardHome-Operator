@@ -565,7 +565,7 @@ func (d *DNSFilter) processRewrites(host string, qtype uint16, clientIP ...netip
 
 	var operator Operator
 	if len(clientIP) > 0 {
-		operator = d.ClientOperator(clientIP[0])
+		_, operator, _ = d.resolveOperator(clientIP[0])
 	}
 	rewrites, matched := findOperatorRewrites(d.conf.Rewrites, host, qtype, operator)
 	if !matched {
@@ -1028,6 +1028,10 @@ func New(c *Config, blockFilters []Filter) (d *DNSFilter, err error) {
 
 	d.conf = c
 	d.operators = newOperatorDB(c.DataDir, c.HTTPClient)
+	err = d.operators.loadOverrides()
+	if err != nil {
+		return nil, fmt.Errorf("loading operator overrides: %w", err)
+	}
 	d.conf.filtersMu = &sync.RWMutex{}
 
 	err = d.prepareRewrites(ctx)

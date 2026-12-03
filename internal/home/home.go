@@ -1110,7 +1110,7 @@ func initUsers(
 		rateLimiter:     rateLimiter,
 		trustedProxies:  netutil.SliceSubnetSet(netutil.UnembedPrefixes(config.DNS.TrustedProxies)),
 		dbFilename:      filepath.Join(dataDirPath, sessionsDBName),
-		doHRoutes:       config.HTTPConfig.DoH.Routes,
+		doHRoutes:       config.HTTPConfig.DoH.effectiveRoutes(),
 		users:           config.Users,
 		sessionTTL:      time.Duration(config.HTTPConfig.SessionTTL),
 		isGLiNet:        isGLiNet,

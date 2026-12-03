@@ -6,6 +6,18 @@ import { getPathWithQueryString } from '../helpers/helpers';
 import { QUERY_LOGS_PAGE_LIMIT, HTML_PAGES, R_PATH_LAST_PART, THEMES } from '../helpers/constants';
 
 
+export type OperatorOverride = {
+    ip: string;
+    operator: string;
+};
+
+export type OperatorLookup = {
+    ip: string;
+    automatic: string;
+    effective: string;
+    overridden: boolean;
+};
+
 class Api {
     baseUrl = BASE_URL;
 
@@ -481,6 +493,22 @@ class Api {
     REWRITE_SETTINGS = { path: 'rewrite/settings', method: 'GET' };
 
     REWRITE_SETTINGS_UPDATE = { path: 'rewrite/settings/update', method: 'PUT' };
+
+    lookupOperator(ip: string): Promise<OperatorLookup> {
+        return this.makeRequest(`rewrite/operator/lookup?ip=${encodeURIComponent(ip)}`, 'GET');
+    }
+
+    getOperatorOverrides(): Promise<OperatorOverride[]> {
+        return this.makeRequest('rewrite/operator/overrides', 'GET');
+    }
+
+    setOperatorOverride(rule: OperatorOverride): Promise<void> {
+        return this.makeRequest('rewrite/operator/overrides/update', 'PUT', { data: rule });
+    }
+
+    deleteOperatorOverride(ip: string): Promise<void> {
+        return this.makeRequest(`rewrite/operator/overrides/delete?ip=${encodeURIComponent(ip)}`, 'DELETE');
+    }
 
     getRewritesList() {
         const { path, method } = this.REWRITES_LIST;

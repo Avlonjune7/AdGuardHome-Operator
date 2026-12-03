@@ -132,7 +132,7 @@ func initDNS(
 		return fmt.Errorf("creating dns server: %w", err)
 	}
 
-	for _, route := range config.HTTPConfig.DoH.Routes {
+	for _, route := range config.HTTPConfig.DoH.effectiveRoutes() {
 		mux.Handle(route, globalContext.dnsServer)
 	}
 
