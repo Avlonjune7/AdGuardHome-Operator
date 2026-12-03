@@ -1,65 +1,88 @@
 # AdGuard Home 运营商定制版
 
-基于 AdGuard Home 正式版 **v0.107.80**，使用简体中文管理界面。可以给同一域名分别设置中国移动、中国联通、中国电信、海外和默认解析地址，也可以在查询日志里查看客户端 IP 的来源分类。已有文档记录的定制版本标记为 `v0.107.80+operator.7`；实际部署版本以目标程序的 `--version` 输出为准，仓库新增功能须构建并部署后才能使用。
+基于 AdGuard Home v0.107.80，提供简体中文管理界面，并按客户端来源为同一域名返回不同 DNS 地址。
 
-## 在新 Linux 服务器上安装
-
-在使用 systemd 的新 Linux 服务器上执行：
-
-```bash
-curl -fsSL https://github.com/Avlonjune7/AdGuardHome-Operator/releases/latest/download/install.sh | sh
+```text
+app.example.com A  ← 中国移动客户端  → 203.0.113.10
+app.example.com A  ← 其他或未知来源  → 203.0.113.20（默认记录）
 ```
 
-脚本自动选择 amd64 或 arm64 安装包，校验 SHA-256 并启动系统服务。以 root 或有 sudo 权限的账号执行。已有安装会退出，请使用下方的升级步骤。手动下载或升级时，可从 [GitHub Releases](https://github.com/Avlonjune7/AdGuardHome-Operator/releases/latest) 获取对应架构的安装包与校验文件。
+## Quick Start
 
-浏览器访问 `http://服务器IP:3000`，按向导设置管理账号、管理端口和 DNS 监听端口。首次配置时仅向自己的管理 IP 开放 TCP 3000。如果准备让面板管理证书，可选 8080 作为管理端口，并为证书验证预留 TCP 80。
+全新安装需要 Linux（amd64 或 arm64）、systemd、curl 和 root 或 sudo 权限。
 
-## 配置加密 DNS 和证书续签
+```sh
+curl -fsSL https://github.com/Avlonjune7/AdGuardHome-Operator/releases/latest/download/install.sh -o install.sh &&
+  sh install.sh
+```
 
-按服务器上已有的证书管理方式选择一项。
+- 安装脚本校验对应架构安装包的 SHA-256，并安装和启动 `AdGuardHome` 服务。
+- 在浏览器打开服务器的 TCP 3000 端口完成向导，设置管理账号、管理端口和 DNS 监听端口。初次配置时限制管理端口的访问来源。
+- 已存在服务或安装目录时脚本会退出。已有实例使用下方升级步骤，安装包和校验文件见 [GitHub Releases](https://github.com/Avlonjune7/AdGuardHome-Operator/releases/latest)。
 
-| 服务器环境 | 配置方式 |
-| --- | --- |
-| 新机，由 AdGuard Home 管理证书 | 安装 `sh`、`openssl` 和 `curl` 或 `wget`。在「设置 → 加密设置 → 自动申请与续签证书」填写客户端将要访问的域名或公网 IP 和联系邮箱，点击「申请并启用自动续签」。签发成功后点击「填入下方 TLS 设置」，勾选「启用加密」，设置 HTTPS 端口并保存。 |
-| 已有 Nginx、acme.sh 等外部续签任务 | 保留现有续签任务，面板托管保持关闭。在「加密设置」填写外部任务实际更新的完整证书链和私钥路径。AdGuard Home 从这些路径加载更新后的证书。 |
+## 核心用法
 
-面板支持两种 Let's Encrypt 验证方式。
+### 按来源重写 DNS
 
-- **HTTP** 支持单个域名或公网 IP。申请和续签时公网 TCP 80 都要能到达本机，且该端口须空闲或由 AdGuard Home 的 HTTP 管理服务监听。使用域名时，指向该名称的 A/AAAA 记录应能到达本机。
-- **Cloudflare DNS** 支持单个托管在 Cloudflare 的域名，无需开放 80 端口。通过 HTTPS 管理面板选择此项，填写对目标区域有 Zone Read 和 DNS Edit 权限的 API Token。申请与续签都会自动创建和清理验证用的 TXT 记录。Token 保存在服务器的托管工作目录中，请保护该目录及其备份。
+1. 打开「过滤器 → DNS 重写」，先为业务域名添加默认地址，再按需添加中国移动、中国联通、中国电信和海外地址。
+2. 在「运营商 IP 库」输入单个 IPv4 或 IPv6，查看自动归属和实际选线。需要覆盖时，指定线路或选择「强制默认」。
+3. 从对应网络查询业务域名，核对返回地址和「查询日志 → 客户端」识别到的来源。
 
-面板会每小时检查续签状态，服务需要持续运行。
+装有支持 HTTPS 的 `kdig` 时，替换下方示例域名和端口后，通过 DoH 查询。
 
-如果 HTTPS 端口选 **8443**，在服务器防火墙和云安全组放行 TCP 8443，客户端的 DoH 地址填 `https://证书域名或IP:8443/dns-query`。通过 IP 连接时，要申请包含该公网 IP 的证书。普通 DNS、DoT 和 DoQ 可按实际使用的协议开放相应端口。
-
-短路径 `/ai` 可以直接接收与 `/dns-query` 相同的 DoH 请求，原客户端可继续使用旧地址。如果域名前有反向代理，请将 `/ai` 与 `/dns-query` 转发到同一 AD，并沿用可信代理和来源 IP 设置。短路径仅简化填写地址，访问控制、端口、证书要求均不变。
-
-## 配置运营商 DNS 重写
-
-打开「过滤器 → DNS 重写」，给业务域名添加一条默认记录，再按需为同一域名添加中国移动、中国联通、中国电信和海外的目标 IP。只配置默认记录时，各来源都会收到默认地址。
-
-“海外”表示未命中三家运营商、且不在数据源中国地址集合内的公网 IP，不是精确地理定位。国内其他网络、内网与特殊用途地址、无法可靠分类的来源继续走默认；没有适用的海外规则时也回退默认。IPv4 和 IPv6 均参与识别，A、AAAA 按各自规则回退。
-
-在「运营商 IP 库」中输入单个 IPv4 或 IPv6 即可查看自动识别与实际选线，无需先有查询日志。可在同一卡片为该 IP 指定线路。「强制默认」会直接使用该域名的默认线路；删除规则后恢复自动识别。其他 IP 不受影响。手动规则单独保存在工作目录的 `data/operator-overrides.json`，重启后保留，更新运营商库不会覆盖。查询日志的运营商标签继续表示自动识别结果。
-
-海外分类复用现有「运营商 IP 库」更新面板，随三家运营商库一起下载中国地址集合。旧缓存尚未包含中国集合时仍可识别三家运营商，其余走默认；成功更新后启用海外识别，无需重新创建原规则。
-
-运营商识别使用 AdGuard Home 看到的客户端来源 IP。若查询经过公共递归 DNS 或代理转发，请在「查询日志 → 客户端」核对实际来源。IP 命中运营商库时会显示中文名称，未识别时只显示地址。运营商数据默认每 24 小时更新，下载失败会继续使用上次成功加载的数据。[运营商 IP 库](https://github.com/gaoyifan/china-operator-ip)
-
-**验证解析。** 从实际客户端网络通过自己的 DoH 地址查询重写域名，核对返回 IP 和查询日志中的客户端运营商。配置了多条线路时，分别从对应运营商网络测试。装有支持 HTTPS 的 `kdig` 时，可用下面的命令（将示例域名换成实际证书名称和业务域名）。
-
-```bash
+```sh
 kdig @dns.example.com -p 8443 +https=/dns-query +tls-ca app.example.com A
 ```
 
-## 升级已有实例与回退
+| 线路 | 选择规则 |
+| --- | --- |
+| 三家运营商 | 按 AdGuard Home 看到的客户端来源 IP 匹配 |
+| 海外 | 未命中三家运营商、且不在中国地址集合内的公网 IP |
+| 默认 | 来源未知、没有适用规则或手动选择「强制默认」时使用 |
 
-使用本仓库构建的程序升级。面板中的上游官方更新会安装官方构建，可能覆盖定制功能。以下示例假设服务名为 `AdGuardHome`，安装与工作目录均为 `/opt/AdGuardHome`，配置和数据位于该目录中。先核对本机服务路径，再从**新程序所在目录**执行。升级会短暂停止解析。
+<details>
+<summary>来源识别与 IP 库</summary>
+
+- A、AAAA 记录分别匹配对应类型的线路。递归 DNS 或反向代理可能影响看到的来源 IP，以查询日志显示为准。
+- 手动规则保存在工作目录的 `data/operator-overrides.json`，重启或更新 IP 库后保留。删除规则后恢复自动选线。
+- 日志标签显示自动识别的来源分类，手动设置后的实际线路在「运营商 IP 库」中查看。
+- [运营商 IP 库](https://github.com/gaoyifan/china-operator-ip) 默认每 24 小时刷新。更新失败时继续使用上次成功加载的数据。
+- 海外分类依赖中国地址集合，旧缓存未加载该集合时保留三网识别，其余来源走默认。
+
+</details>
+
+### 加密 DNS
+
+| 场景 | 配置 |
+| --- | --- |
+| 面板申请证书 | 在「设置 → 加密设置 → 自动申请与续签证书」填写域名或公网 IP 和邮箱，签发后点「填入下方 TLS 设置」，启用加密并保存 |
+| HTTP 验证 | 单个域名或公网 IP。签发和续期期间，公网 TCP 80 须可达本机，并由面板监听或留空供验证占用 |
+| Cloudflare DNS 验证 | 单个托管域名。通过 HTTPS 管理面板填写目标区域具备 Zone Read 和 DNS Edit 权限的 Token。保护服务托管目录及备份 |
+| 外部续签 | 保留外部续签任务，在「加密设置」填写它实际更新的完整证书链和私钥路径 |
+
+- 面板托管需要 `sh`、`openssl` 和 `curl` 或 `wget`，服务持续运行时每小时检查续签状态。
+- 选择 HTTPS 8443 时允许客户端访问该端口。DoH 使用 `https://dns.example.com:8443/dns-query`，也可用短路径 `/ai`。
+- 使用反向代理时，两条路径转发到同一实例并沿用可信代理设置。证书必须覆盖客户端实际连接的域名或公网 IP。
+
+### 源码与升级
+
+- [本地构建与验证](LOCAL_BUILD.md) 给出前端构建和 Go 编译顺序。经典前端 `client` 的构建产物会嵌入 [main.go](main.go) 生成的程序。
+- 通过 [定制版发布页](https://github.com/Avlonjune7/AdGuardHome-Operator/releases/latest) 选对应架构的包并核对 SHA-256。面板里的上游更新可能覆盖定制功能。
+- 以目标程序的 `--version` 核对实际部署版本。确认新包包含所需功能后再切换。
+
+<details>
+<summary>已有 systemd 实例的升级与回退</summary>
+
+以下示例假设服务名为 `AdGuardHome`，程序、配置和工作目录均在 `/opt/AdGuardHome`。从解包后包含新程序的目录运行。
 
 ```bash
-# 以下操作在同一个 Bash 会话内执行
-set -e
 systemctl show AdGuardHome -p ExecStart -p WorkingDirectory
+```
+
+核对路径后预留维护窗口。停服备份耗时取决于数据量。
+
+```bash
+bash -e <<'UPGRADE'
 app=/opt/AdGuardHome
 backup="/opt/adguard-backups/$(date +%Y%m%d-%H%M%S)"
 sudo install -d -m 0700 "$backup"
@@ -70,25 +93,18 @@ if ! sudo cp -a "$app/AdGuardHome" "$app/AdGuardHome.yaml" "$app/data" "$backup/
   sudo systemctl start AdGuardHome
   exit 1
 fi
-echo "本次备份目录 $backup"
+printf '本次备份目录 %s\n' "$backup"
 sudo mv "$app/AdGuardHome.new" "$app/AdGuardHome"
 sudo systemctl start AdGuardHome
 systemctl is-active AdGuardHome
 "$app/AdGuardHome" --version
+UPGRADE
 ```
 
-升级后再查询一次业务域名。若需回退，在服务器上用本次备份目录替换下面的示例路径。以下命令恢复旧程序和配置，保留现有查询数据。外部证书和续签任务由原管理工具单独备份。
+等待 DNS 就绪，从实际客户端核对解析结果。如持续失败，停服后从记录的备份目录恢复旧程序和 `AdGuardHome.yaml`，再启动服务验证。此回退保留现有查询数据，外部证书及续签任务由原管理工具备份。
 
-```bash
-set -e
-app=/opt/AdGuardHome
-backup=/opt/adguard-backups/替换为本次备份目录名
-sudo test -x "$backup/AdGuardHome"
-sudo test -s "$backup/AdGuardHome.yaml"
-sudo systemctl stop AdGuardHome
-sudo cp -a "$backup/AdGuardHome" "$backup/AdGuardHome.yaml" "$app/"
-sudo systemctl start AdGuardHome
-systemctl is-active AdGuardHome
-```
+</details>
 
-项目沿用上游 GPL-3.0 许可证。[许可证](LICENSE.txt) · [上游 AdGuard Home](https://github.com/AdguardTeam/AdGuardHome) · [上游使用文档](https://github.com/AdguardTeam/AdGuardHome/wiki)
+## License
+
+[GPL-3.0](LICENSE.txt) · [上游 AdGuard Home](https://github.com/AdguardTeam/AdGuardHome)
