@@ -782,6 +782,10 @@ func run(
 ) {
 	aghtls.Init(ctx, baseLogger.With(slogutil.KeyPrefix, "aghtls"))
 
+	if !opts.checkConfig {
+		journal := newMigrationJournal(configFilePath(ctx, baseLogger, workDir, confPath), filepath.Join(workDir, dataDir))
+		fatalOnError(journal.recover())
+	}
 	isFirstRun := detectFirstRun(ctx, baseLogger, workDir, confPath)
 
 	mw := &webMw{}
@@ -865,7 +869,8 @@ func run(
 	tlsMgr.setWebAPI(web)
 	acmeCtx, stopACME := context.WithCancel(ctx)
 	defer stopACME()
-	startACME(acmeCtx, dataDirPath, config.HTTPConfig.Address.Port() == 80, httpReg, mux, tlsMgr.reload)
+	web.setHTTPAddress(web.conf.BindAddr)
+	startACME(acmeCtx, dataDirPath, web.httpUses80.Load, httpReg, mux, tlsMgr.reloadManaged)
 
 	statsDir, querylogDir, err := checkStatsAndQuerylogDirs(config, workDir)
 	fatalOnError(err)

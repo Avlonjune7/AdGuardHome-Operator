@@ -47,11 +47,11 @@ type acmeConfig struct {
 type acmeManager struct {
 	mu      sync.Mutex
 	dir     string
-	uses80  bool
+	uses80  func() bool
 	cfg     acmeConfig
 	busy    bool
 	message string
-	reload  func(context.Context)
+	reload  func(context.Context, string) error
 }
 
 func validTarget(s string) bool {
@@ -108,7 +108,7 @@ func atomicACME(path string, data []byte) error {
 	return os.Rename(f.Name(), path)
 }
 
-func startACME(ctx context.Context, dir string, uses80 bool, reg aghhttp.Registrar, mux *http.ServeMux, reload func(context.Context)) {
+func startACME(ctx context.Context, dir string, uses80 func() bool, reg aghhttp.Registrar, mux *http.ServeMux, reload func(context.Context, string) error) {
 	m := &acmeManager{dir: filepath.Join(dir, "managed-acme"), uses80: uses80, reload: reload}
 	p := filepath.Join(m.dir, "settings.json")
 	if b, e := os.ReadFile(p); e == nil {
@@ -235,6 +235,18 @@ func (m *acmeManager) challenge(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain")
 	_, _ = w.Write(b)
 }
+
+func (m *acmeManager) challengeListener(listen func(string, string) (net.Listener, error)) (net.Listener, error) {
+	if m.uses80() {
+		return nil, nil
+	}
+	ln, err := listen("tcp", ":80")
+	if err != nil {
+		return nil, errors.New("无法监听 TCP 80：请检查端口占用和监听权限")
+	}
+	return ln, nil
+}
+
 func (m *acmeManager) run(ctx context.Context, c acmeConfig) error {
 	for _, bin := range []string{"openssl", "sh"} {
 		if _, e := exec.LookPath(bin); e != nil {
@@ -266,18 +278,20 @@ func (m *acmeManager) run(ctx context.Context, c acmeConfig) error {
 	cert, key := m.paths(c.Target)
 	if pair, e := tls.LoadX509KeyPair(cert, key); e == nil && pair.Leaf != nil {
 		window := pair.Leaf.NotAfter.Sub(pair.Leaf.NotBefore) / 2
-		if time.Until(pair.Leaf.NotAfter) > window {
-			return nil
+		if pair.Leaf.VerifyHostname(c.Target) == nil && !time.Now().Before(pair.Leaf.NotBefore) && time.Until(pair.Leaf.NotAfter) > window {
+			return m.reload(ctx, cert)
 		}
 	}
-	if !cf && !m.uses80 {
-		ln, e := net.Listen("tcp", ":80")
+	if !cf {
+		ln, e := m.challengeListener(net.Listen)
 		if e != nil {
-			return errors.New("无法监听 TCP 80：请检查端口占用和监听权限")
+			return e
 		}
-		s := &http.Server{Handler: http.HandlerFunc(m.challenge), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 10 * time.Second}
-		go s.Serve(ln)
-		defer s.Close()
+		if ln != nil {
+			s := &http.Server{Handler: http.HandlerFunc(m.challenge), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 10 * time.Second}
+			go s.Serve(ln)
+			defer s.Close()
+		}
 	}
 	args := []string{script, "--home", home, "--server", "letsencrypt", "--accountemail", c.Email, "--issue", "-d", c.Target, "--keylength", "ec-256"}
 	if cf {
@@ -343,7 +357,7 @@ func (m *acmeManager) publish(ctx context.Context, target string, chain, priv []
 	}
 	if old, e := os.ReadFile(cert); e == nil && bytes.Equal(old, chain) {
 		if k, e := os.ReadFile(key); e == nil && bytes.Equal(k, priv) {
-			return nil
+			return m.reload(ctx, cert)
 		}
 	}
 	base := filepath.Dir(filepath.Dir(cert))
@@ -374,7 +388,18 @@ func (m *acmeManager) publish(ctx context.Context, target string, chain, priv []
 	if e = os.Rename(tmp, current); e != nil {
 		return e
 	}
-	m.reload(ctx)
+	if err := m.reload(ctx, cert); err != nil {
+		// Restore the pointer before the next scheduled attempt. Never remove a live pair.
+		if filepath.Base(previous) == previous && strings.HasPrefix(previous, "pair-") {
+			if linkErr := os.Symlink(previous, tmp); linkErr == nil {
+				if os.Rename(tmp, current) == nil {
+					_ = m.reload(ctx, cert)
+					_ = os.RemoveAll(next)
+				}
+			}
+		}
+		return fmt.Errorf("证书重载失败，将自动重试：%w", err)
+	}
 	if filepath.Base(previous) == previous && strings.HasPrefix(previous, "pair-") {
 		_ = os.RemoveAll(filepath.Join(base, previous))
 	}

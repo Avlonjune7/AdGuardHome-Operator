@@ -670,6 +670,12 @@ func (d *DNSFilter) EnableFilters(async bool) {
 
 // enableFiltersLocked enables filters under the conf.filtersMu lock.
 func (d *DNSFilter) enableFiltersLocked(ctx context.Context, async bool) {
+	if err := d.applyFiltersLocked(ctx, async); err != nil {
+		d.logger.ErrorContext(ctx, "enabling filters", slogutil.KeyError, err)
+	}
+}
+
+func (d *DNSFilter) applyFiltersLocked(ctx context.Context, async bool) error {
 	filters := make([]Filter, 1, len(d.conf.Filters)+len(d.conf.WhitelistFilters)+1)
 	filters[0] = Filter{
 		ID:   rulelist.IDCustom,
@@ -699,12 +705,11 @@ func (d *DNSFilter) enableFiltersLocked(ctx context.Context, async bool) {
 		})
 	}
 
-	err := d.setFilters(ctx, filters, allowFilters, async)
-	if err != nil {
-		d.logger.ErrorContext(ctx, "enabling filters", slogutil.KeyError, err)
+	if err := d.setFilters(ctx, filters, allowFilters, async); err != nil {
+		return err
 	}
-
 	d.SetEnabled(d.conf.FilteringEnabled)
+	return nil
 }
 
 // ApplyAdditionalFiltering enhances the provided filtering settings with

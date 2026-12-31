@@ -236,6 +236,7 @@ type Stats struct {
 
 // Parameters to pass to filters-initializer goroutine
 type filtersInitializerParams struct {
+	generation   uint64
 	allowFilters []Filter
 	blockFilters []Filter
 }
@@ -299,6 +300,7 @@ type DNSFilter struct {
 	// Channel for passing data to filters-initializer goroutine
 	filtersInitializerChan chan filtersInitializerParams
 	filtersInitializerLock sync.Mutex
+	filtersGeneration      uint64
 
 	refreshLock *sync.Mutex
 
@@ -339,16 +341,14 @@ func (d *DNSFilter) Settings() (s *Settings) {
 
 // WriteDiskConfig - write configuration
 func (d *DNSFilter) WriteDiskConfig(c *Config) {
-	func() {
-		d.confMu.Lock()
-		defer d.confMu.Unlock()
+	d.confMu.Lock()
+	defer d.confMu.Unlock()
+	// The destination may be the live config during a disk write.
+	d.conf.filtersMu.Lock()
+	defer d.conf.filtersMu.Unlock()
 
-		*c = *d.conf
-		c.Rewrites = cloneRewrites(c.Rewrites)
-	}()
-
-	d.conf.filtersMu.RLock()
-	defer d.conf.filtersMu.RUnlock()
+	*c = *d.conf
+	c.Rewrites = cloneRewrites(c.Rewrites)
 
 	c.Filters = slices.Clone(d.conf.Filters)
 	c.WhitelistFilters = slices.Clone(d.conf.WhitelistFilters)
@@ -386,6 +386,7 @@ func (d *DNSFilter) setFilters(
 			}
 		}
 
+		params.generation = d.filtersGeneration
 		d.filtersInitializerChan <- params
 
 		return nil
@@ -1112,7 +1113,13 @@ func (d *DNSFilter) updatesLoop(ctx context.Context) {
 	for {
 		select {
 		case params := <-d.filtersInitializerChan:
+			d.filtersInitializerLock.Lock()
+			if params.generation != d.filtersGeneration {
+				d.filtersInitializerLock.Unlock()
+				continue
+			}
 			err := d.initFiltering(ctx, params.allowFilters, params.blockFilters)
+			d.filtersInitializerLock.Unlock()
 			if err != nil {
 				d.logger.ErrorContext(ctx, "initializing", slogutil.KeyError, err)
 

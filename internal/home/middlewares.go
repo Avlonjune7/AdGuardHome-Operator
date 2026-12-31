@@ -42,7 +42,9 @@ func expectsLargerRequests(r *http.Request) (ok bool) {
 func limitRequestBody(h http.Handler) (limited http.Handler) {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		szLim := defaultReqBodySzLim
-		if expectsLargerRequests(r) {
+		if r.Method == http.MethodPost && r.URL.Path == "/control/migration/preview" {
+			szLim = 16 * datasize.MB
+		} else if expectsLargerRequests(r) {
 			szLim = largerReqBodySzLim
 		}
 

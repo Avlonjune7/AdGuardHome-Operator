@@ -78,6 +78,7 @@ export type EncryptionFormValues = {
     enabled?: boolean;
     serve_plain_dns?: boolean;
     server_name?: string;
+    https_doh_only?: boolean;
     force_https?: boolean;
     port_https?: number;
     port_dns_over_tls?: number;
@@ -104,6 +105,7 @@ const defaultValues = {
     enabled: false,
     serve_plain_dns: true,
     server_name: '',
+    https_doh_only: false,
     force_https: false,
     port_https: STANDARD_HTTPS_PORT,
     port_dns_over_tls: DNS_OVER_TLS_PORT,
@@ -160,6 +162,7 @@ export const Form = ({
     });
 
     const {
+        https_doh_only: dohOnly,
         enabled: isEnabled,
         serve_plain_dns: servePlainDns,
         certificate_chain: certificateChain,
@@ -303,13 +306,37 @@ export const Form = ({
                                 name="force_https"
                                 control={control}
                                 render={({ field }) => (
-                                    <Checkbox {...field} title={t('encryption_redirect')} disabled={!isEnabled} />
+                                    <Checkbox
+                                        {...field}
+                                        title={t('encryption_redirect')}
+                                        disabled={!isEnabled || dohOnly}
+                                    />
                                 )}
                             />
 
                             <div className="form__desc">
                                 <Trans>encryption_redirect_desc</Trans>
                             </div>
+                            <Controller
+                                name="https_doh_only"
+                                control={control}
+                                render={({ field }) => (
+                                    <Checkbox
+                                        {...field}
+                                        value={!!field.value}
+                                        title={t('encryption_doh_only')}
+                                        disabled={!isEnabled}
+                                        onChange={(checked) => {
+                                            if (checked) {
+                                                setValue('force_https', false);
+                                            }
+                                            field.onChange(checked);
+                                            handleBlur();
+                                        }}
+                                    />
+                                )}
+                            />
+                            <div className="form__desc">{t('encryption_doh_only_desc')}</div>
                         </div>
                     </div>
                 </div>
@@ -342,7 +369,7 @@ export const Form = ({
                             />
 
                             <div className="form__desc">
-                                <Trans>encryption_https_desc</Trans>
+                                {dohOnly ? t('encryption_doh_port') : t('encryption_https_desc')}
                             </div>
                         </div>
                     </div>

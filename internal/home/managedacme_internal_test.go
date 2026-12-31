@@ -44,7 +44,7 @@ func TestACMEChallenge(t *testing.T) {
 }
 func TestACMEPublish(t *testing.T) {
 	count := 0
-	m := &acmeManager{dir: t.TempDir(), reload: func(context.Context) { count++ }}
+	m := &acmeManager{dir: t.TempDir(), reload: func(context.Context, string) error { count++; return nil }}
 	const target = "example.org"
 	a, b, priv := rotationPair(t, target)
 	ctx := context.Background()
@@ -56,7 +56,7 @@ func TestACMEPublish(t *testing.T) {
 	active, e := os.ReadFile(path)
 	require.NoError(t, e)
 	require.Equal(t, a, active)
-	require.Equal(t, 1, count)
+	require.Equal(t, 2, count)
 	if runtime.GOOS == "windows" {
 		t.Log("Replacing a directory symlink atomically requires the supported Linux runtime")
 		return
@@ -65,7 +65,7 @@ func TestACMEPublish(t *testing.T) {
 	active, e = os.ReadFile(path)
 	require.NoError(t, e)
 	require.Equal(t, b, active)
-	require.Equal(t, 2, count)
+	require.Equal(t, 3, count)
 }
 
 func rotationPair(t *testing.T, target string) ([]byte, []byte, []byte) {
@@ -77,6 +77,10 @@ func rotationPair(t *testing.T, target string) ([]byte, []byte, []byte) {
 	priv := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: raw})
 	makeCert := func(n int64) []byte {
 		tmpl := &x509.Certificate{SerialNumber: big.NewInt(n), Subject: pkix.Name{CommonName: target}, DNSNames: []string{target}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+		if ip := net.ParseIP(target); ip != nil {
+			tmpl.DNSNames = nil
+			tmpl.IPAddresses = []net.IP{ip}
+		}
 		der, e := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 		require.NoError(t, e)
 		return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
@@ -164,7 +168,7 @@ func TestACMEStatusAfterRestart(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	r := acmeTestRegistrar{}
-	startACME(ctx, dir, false, r, http.NewServeMux(), nil)
+	startACME(ctx, dir, func() bool { return false }, r, http.NewServeMux(), func(context.Context, string) error { return nil })
 	w := httptest.NewRecorder()
 	r["/control/acme/status"](w, httptest.NewRequest("GET", "/control/acme/status", nil))
 	require.NotContains(t, w.Body.String(), cfg.CFToken)

@@ -143,6 +143,7 @@ export const MENU_URLS = {
 
 export const SETTINGS_URLS = {
     encryption: '/encryption',
+    migration: '/migration',
     dhcp: '/dhcp',
     dns: '/dns',
     settings: '/settings',

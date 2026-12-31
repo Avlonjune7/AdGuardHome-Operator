@@ -179,6 +179,7 @@ func (web *webAPI) handleStatus(w http.ResponseWriter, r *http.Request) {
 func (web *webAPI) registerControlHandlers() {
 	mux := web.conf.mux
 
+	web.registerMigration()
 	web.httpReg.Register(http.MethodGet, "/control/tls/status", web.handleTLSStatus)
 	web.httpReg.Register(http.MethodPost, "/control/tls/configure", web.handleTLSConfigure)
 	web.httpReg.Register(http.MethodPost, "/control/tls/validate", web.handleTLSValidate)
@@ -381,7 +382,7 @@ func (web *webAPI) handleHTTPSRedirect(w http.ResponseWriter, r *http.Request) (
 		config.RLock()
 		defer config.RUnlock()
 
-		serveHTTP3, portHTTPS = config.DNS.ServeHTTP3, config.TLS.PortHTTPS
+		serveHTTP3, portHTTPS = config.DNS.ServeHTTP3 && !config.TLS.HTTPSDoHOnly, config.TLS.PortHTTPS
 		forceHTTPS = config.TLS.ForceHTTPS && config.TLS.Enabled && config.TLS.PortHTTPS != 0
 	}()
 

@@ -294,7 +294,9 @@ export const redirectToCurrentProtocol = (values: any, httpPort = 80) => {
     const { enabled, force_https, port_https } = values;
     const httpsPort = port_https !== STANDARD_HTTPS_PORT ? `:${port_https}` : '';
 
-    if (protocol !== 'https:' && enabled && force_https && port_https) {
+    if (values.https_doh_only && protocol === 'https:') {
+        window.location.replace(`http://${hostname}:${httpPort}/${hash}`);
+    } else if (protocol !== 'https:' && enabled && force_https && port_https) {
         checkRedirect(`https://${hostname}${httpsPort}/${hash}`);
     } else if (protocol === 'https:' && enabled && port_https && port_https !== parseInt(port, 10)) {
         checkRedirect(`https://${hostname}${httpsPort}/${hash}`);

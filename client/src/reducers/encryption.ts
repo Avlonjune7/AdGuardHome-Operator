@@ -84,6 +84,7 @@ const encryption = handleActions(
         enabled: false,
         serve_plain_dns: false,
         dns_names: null,
+        https_doh_only: false,
         force_https: false,
         issuer: '',
         key_type: '',

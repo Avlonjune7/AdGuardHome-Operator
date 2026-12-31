@@ -326,6 +326,9 @@ type tlsConfigSettings struct {
 	// ServerName is the hostname of the HTTPS/TLS server.
 	ServerName string `yaml:"server_name" json:"server_name,omitempty"`
 
+	// HTTPSDoHOnly restricts the TLS listeners to DNS routes.
+	HTTPSDoHOnly bool `yaml:"https_doh_only" json:"https_doh_only"`
+
 	// ForceHTTPS, if true, forces an HTTP to HTTPS redirect.
 	ForceHTTPS bool `yaml:"force_https" json:"force_https"`
 
@@ -808,6 +811,9 @@ func hasNilValue(m map[string]any) (ok bool) {
 // validateConfig returns error if the configuration is invalid.  l must not be
 // nil.
 func validateConfig(ctx context.Context, l *slog.Logger, fileData []byte) (err error) {
+	if err = config.TLS.validateSeparation(); err != nil {
+		return err
+	}
 	err = validateBindHosts(ctx, l, config, fileData)
 	if err != nil {
 		// Don't wrap the error since it's informative enough as is.

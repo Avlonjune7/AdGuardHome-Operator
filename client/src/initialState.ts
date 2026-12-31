@@ -50,6 +50,7 @@ export type EncryptionData = {
     enabled: boolean;
     serve_plain_dns: boolean;
     dns_names: any;
+    https_doh_only?: boolean;
     force_https: boolean;
     issuer: string;
     key_type: string;

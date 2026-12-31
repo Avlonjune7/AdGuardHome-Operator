@@ -6262,6 +6262,14 @@ $_authorizations_map"
     return 1
   fi
 
+  # AdGuard Home: a finalized order can briefly return 404 on download.
+  # Retry the same POST-as-GET, never create a new order here.
+  for _agh_delay in 2 5 10 20; do
+    [ "$code" = 404 ] || break
+    _sleep "$_agh_delay"
+    _send_signed_request "$Le_LinkCert" || break
+  done
+
   if ! _contains "$response" "$BEGIN_CERT"; then
     response="$(echo "$response" | _dbase64 "multiline" | tr -d '\0' | _normalizeJson)"
     _err "Signing failed: $(echo "$response" | _egrep_o '"detail":"[^"]*"')"

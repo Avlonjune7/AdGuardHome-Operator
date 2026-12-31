@@ -50,6 +50,10 @@ const SETTINGS_ITEMS = [
         text: 'encryption_settings',
     },
     {
+        route: SETTINGS_URLS.migration,
+        text: 'migration_title',
+    },
+    {
         route: SETTINGS_URLS.clients,
         text: 'client_settings',
     },

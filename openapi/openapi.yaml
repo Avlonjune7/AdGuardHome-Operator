@@ -32,6 +32,8 @@
   'description': 'First-time install configuration handlers'
 - 'name': 'log'
   'description': 'AdGuard Home query log'
+- 'name': 'migration'
+  'description': 'Administrator-only business configuration transfer'
 - 'name': 'mobileconfig'
   'description': 'Apple .mobileconfig'
 - 'name': 'parental'
@@ -434,6 +436,66 @@
       'responses':
         '200':
           'description': 'OK.'
+  '/migration/export':
+    'post':
+      'tags': ['migration']
+      'operationId': 'migrationExport'
+      'summary': 'Download a version 1 business package (up to 16 MiB)'
+      'responses':
+        '200':
+          'description': 'OK.'
+          'content':
+            'application/json':
+              'schema':
+                '$ref': '#/components/schemas/BusinessPackage'
+        '422':
+          'description': 'Invalid, unsupported or oversized configuration.'
+        '401':
+          'description': 'Administrator login required.'
+        '409':
+          'description': 'Local dependency, stale preview, concurrent update or import failure.'
+  '/migration/preview':
+    'post':
+      'tags': ['migration']
+      'operationId': 'migrationPreview'
+      'summary': 'Validate without writing and replace the pending preview'
+      'requestBody':
+        'required': true
+        'content':
+          'application/json':
+            'schema':
+              '$ref': '#/components/schemas/BusinessPackage'
+      'responses':
+        '200':
+          'description': 'OK.'
+          'content':
+            'application/json':
+              'schema':
+                '$ref': '#/components/schemas/MigrationPreview'
+        '422':
+          'description': 'Invalid, unsupported or oversized configuration.'
+        '401':
+          'description': 'Administrator login required.'
+        '409':
+          'description': 'Local dependency, stale preview, concurrent update or import failure.'
+  '/migration/apply':
+    'post':
+      'tags': ['migration']
+      'operationId': 'migrationApply'
+      'summary': 'Apply the last preview for this administrator once within ten minutes'
+      'requestBody':
+        'required': true
+        'content':
+          'application/json':
+            'schema':
+              '$ref': '#/components/schemas/MigrationToken'
+      'responses':
+        '204':
+          'description': 'Applied or already identical.'
+        '401':
+          'description': 'Administrator login required.'
+        '409':
+          'description': 'Local dependency, stale preview, concurrent update or import failure.'
   '/tls/status':
     'get':
       'tags':
@@ -2558,6 +2620,148 @@
           'example': '||example.org^'
           'type': 'string'
       'type': 'object'
+    'BusinessPackage':
+      'type': 'object'
+      'description': 'SHA-256 covers the compact Go JSON encoding of business. Use the exported file unchanged.'
+      'additionalProperties': false
+      'required':
+      - 'version'
+      - 'business'
+      - 'sha256'
+      'properties':
+        'version': { 'const': 1 }
+        'business': { '$ref': '#/components/schemas/BusinessConfig' }
+        'sha256': { 'type': 'string', 'pattern': '^[a-f0-9]{64}$' }
+    'BusinessConfig':
+      'type': 'object'
+      'additionalProperties': false
+      'required':
+      - 'dns'
+      - 'filters'
+      'properties':
+        'dns': { '$ref': '#/components/schemas/BusinessDNS' }
+        'filters': { '$ref': '#/components/schemas/BusinessFilters' }
+    'BusinessDNS':
+      'type': 'object'
+      'additionalProperties': false
+      'required':
+      - 'upstream_dns'
+      - 'bootstrap_dns'
+      - 'fallback_dns'
+      - 'upstream_mode'
+      - 'cache_enabled'
+      - 'cache_size'
+      - 'cache_ttl_min'
+      - 'cache_ttl_max'
+      - 'cache_optimistic'
+      - 'dnssec_enabled'
+      - 'disable_ipv6'
+      'properties':
+        'upstream_dns': { 'type': 'array', 'items': { 'type': 'string' } }
+        'bootstrap_dns': { 'type': 'array', 'items': { 'type': 'string' } }
+        'fallback_dns': { 'type': 'array', 'items': { 'type': 'string' } }
+        'upstream_mode': { 'enum': ['', 'load_balance', 'parallel', 'fastest_addr'] }
+        'cache_enabled': { 'type': 'boolean' }
+        'cache_size': { 'type': 'integer', 'minimum': 0, 'maximum': 1073741824 }
+        'cache_ttl_min': { 'type': 'integer', 'minimum': 0, 'maximum': 4294967295 }
+        'cache_ttl_max': { 'type': 'integer', 'minimum': 0, 'maximum': 4294967295 }
+        'cache_optimistic': { 'type': 'boolean' }
+        'dnssec_enabled': { 'type': 'boolean' }
+        'disable_ipv6': { 'type': 'boolean' }
+    'BusinessFilters':
+      'type': 'object'
+      'description': 'Overrides use IP keys. An empty operator forces the default line. Null operators preserve the local snapshot.'
+      'additionalProperties': false
+      'required':
+      - 'filtering_enabled'
+      - 'rewrites_enabled'
+      - 'rewrites'
+      - 'user_rules'
+      - 'subscriptions'
+      - 'overrides'
+      - 'operators'
+      - 'interval_hours'
+      'properties':
+        'filtering_enabled': { 'type': 'boolean' }
+        'rewrites_enabled': { 'type': 'boolean' }
+        'rewrites': { 'type': ['array', 'null'], 'items': { '$ref': '#/components/schemas/BusinessRewrite' } }
+        'user_rules': { 'type': 'array', 'items': { 'type': 'string' } }
+        'subscriptions': { 'type': ['array', 'null'], 'items': { '$ref': '#/components/schemas/BusinessSubscription' } }
+        'overrides': { 'type': 'object', 'additionalProperties': { 'enum': ['', 'cmcc', 'unicom', 'chinanet', 'overseas'] } }
+        'operators': { 'oneOf': [{ '$ref': '#/components/schemas/BusinessOperators' }, { 'type': 'null' }] }
+        'interval_hours': { 'type': 'integer', 'minimum': 1, 'maximum': 720 }
+    'BusinessRewrite':
+      'type': 'object'
+      'additionalProperties': false
+      'required':
+      - 'domain'
+      - 'answer'
+      - 'operator'
+      - 'enabled'
+      'properties':
+        'domain': { 'type': 'string' }
+        'answer': { 'type': 'string' }
+        'operator': { 'enum': ['', 'cmcc', 'unicom', 'chinanet', 'overseas'] }
+        'enabled': { 'type': 'boolean' }
+    'BusinessSubscription':
+      'type': 'object'
+      'additionalProperties': false
+      'required':
+      - 'url'
+      - 'name'
+      - 'enabled'
+      - 'allow'
+      'properties':
+        'url': { 'type': 'string' }
+        'name': { 'type': 'string' }
+        'enabled': { 'type': 'boolean' }
+        'allow': { 'type': 'boolean' }
+    'BusinessOperators':
+      'type': 'object'
+      'additionalProperties': false
+      'required':
+      - 'updated'
+      - 'lists'
+      'properties':
+        'updated': { 'type': 'string', 'format': 'date-time' }
+        'lists': { '$ref': '#/components/schemas/BusinessOperatorLists' }
+        'china': { 'type': 'array', 'items': { 'type': 'string' } }
+    'BusinessOperatorLists':
+      'type': 'object'
+      'additionalProperties': false
+      'required':
+      - 'cmcc'
+      - 'unicom'
+      - 'chinanet'
+      'properties':
+        'cmcc': { 'type': 'array', 'items': { 'type': 'string' } }
+        'unicom': { 'type': 'array', 'items': { 'type': 'string' } }
+        'chinanet': { 'type': 'array', 'items': { 'type': 'string' } }
+    'MigrationPreview':
+      'type': 'object'
+      'description': 'Conflicts block confirmation and return an empty token.'
+      'additionalProperties': false
+      'required':
+      - 'token'
+      - 'added'
+      - 'removed'
+      - 'changed'
+      - 'skipped'
+      - 'conflicts'
+      'properties':
+        'token': { 'type': 'string' }
+        'added': { 'type': ['array', 'null'], 'items': { 'type': 'string' } }
+        'removed': { 'type': ['array', 'null'], 'items': { 'type': 'string' } }
+        'changed': { 'type': ['array', 'null'], 'items': { 'type': 'string' } }
+        'skipped': { 'type': ['array', 'null'], 'items': { 'type': 'string' } }
+        'conflicts': { 'type': ['array', 'null'], 'items': { 'type': 'string' } }
+    'MigrationToken':
+      'type': 'object'
+      'additionalProperties': false
+      'required':
+      - 'token'
+      'properties':
+        'token': { 'type': 'string', 'minLength': 1 }
     'TlsConfig':
       'type': 'object'
       'description': 'TLS configuration settings and status'
@@ -2570,6 +2774,13 @@
           'type': 'string'
           'example': 'example.org'
           'description': 'server_name is the hostname of your HTTPS/TLS server'
+        'https_doh_only':
+          'type': 'boolean'
+          'default': false
+          'description': >
+            Serve only DoH routes on HTTPS and HTTP/3. Administration remains
+            on HTTP. Incompatible with force_https. Omission on update preserves
+            the current setting.
         'force_https':
           'type': 'boolean'
           'example': true

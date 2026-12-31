@@ -32,6 +32,7 @@ import Dashboard from '../../containers/Dashboard';
 import SetupGuide from '../../containers/SetupGuide';
 import Settings from '../../containers/Settings';
 import Dns from '../../containers/Dns';
+import Migration from '../Settings/Migration';
 import Encryption from '../../containers/Encryption';
 
 import Dhcp from '../Settings/Dhcp';
@@ -72,6 +73,10 @@ const ROUTES = [
     {
         path: SETTINGS_URLS.encryption,
         component: Encryption,
+    },
+    {
+        path: SETTINGS_URLS.migration,
+        component: Migration,
     },
     {
         path: SETTINGS_URLS.dhcp,

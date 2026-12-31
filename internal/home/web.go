@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/AdguardTeam/AdGuardHome/internal/agh"
@@ -234,6 +235,7 @@ type webAPI struct {
 
 	// TODO(a.garipov): Refactor all these servers.
 	httpServer *http.Server
+	httpUses80 atomic.Bool
 
 	// logger is a slog logger used in webAPI. It must not be nil.
 	logger *slog.Logger
@@ -412,6 +414,12 @@ func (web *webAPI) start(ctx context.Context) {
 	}
 }
 
+// setHTTPAddress keeps HTTP-01 in sync when the installer changes ports.
+func (web *webAPI) setHTTPAddress(addr netip.AddrPort) {
+	web.conf.BindAddr = addr
+	web.httpUses80.Store(addr.Port() == 80)
+}
+
 // wrapMux wraps mux with common middlewares.  l must not be nil.
 func (web *webAPI) wrapMux(l *slog.Logger) (h http.Handler) {
 	h = httputil.Wrap(web.conf.mux, httputil.MiddlewareFunc(limitRequestBody))
@@ -481,7 +489,7 @@ func (web *webAPI) serveTLS(ctx context.Context) (next bool) {
 	addr := netip.AddrPortFrom(web.conf.BindAddr.Addr(), portHTTPS).String()
 	logger := web.baseLogger.With(loggerKeyServer, "https")
 
-	hdlr := web.wrapMux(logger)
+	hdlr := web.wrapTLSMux(logger)
 
 	web.httpsServer.server = &http.Server{
 		Addr:    addr,
@@ -522,7 +530,7 @@ func (web *webAPI) mustStartHTTP3(ctx context.Context, address string) {
 	defer slogutil.RecoverAndExit(ctx, web.logger, osutil.ExitCodeFailure)
 
 	logger := web.baseLogger.With(loggerKeyServer, "http3")
-	hdlr := web.wrapMux(logger)
+	hdlr := web.wrapTLSMux(logger)
 
 	web.httpsServer.server3 = &http3.Server{
 		// TODO(a.garipov): See if there is a way to use the error log as
@@ -630,6 +638,9 @@ func (web *webAPI) handleTLSValidate(w http.ResponseWriter, r *http.Request) {
 
 // validateTLSSettings returns error if the setts are not valid.
 func (web *webAPI) validateTLSSettings(setts tlsConfigSettingsExt) (err error) {
+	if err = setts.validateSeparation(); err != nil {
+		return err
+	}
 	if !setts.Enabled {
 		if setts.ServePlainDNS == aghalg.NBFalse {
 			// TODO(a.garipov): Support full disabling of all DNS.

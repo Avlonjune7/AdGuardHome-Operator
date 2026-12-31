@@ -274,18 +274,22 @@ func (m *tlsManager) handleCertFileChange(ctx context.Context) {
 	}
 }
 
-// reload updates the configuration and restarts the TLS manager.  It logs any
-// encountered errors.
-//
-// TODO(s.chzhen):  Consider returning an error.
 func (m *tlsManager) reload(ctx context.Context) {
+	_ = m.reloadManaged(ctx, "")
+}
+
+// reloadManaged reports errors to the publisher only for the configured certificate.
+func (m *tlsManager) reloadManaged(ctx context.Context, path string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	tlsConfPtr := m.extTLSConf
 
+	if path != "" && tlsConfPtr.CertificatePath != path {
+		return nil
+	}
 	if !tlsConfPtr.Enabled || len(tlsConfPtr.CertificatePath) == 0 {
-		return
+		return nil
 	}
 
 	certPath := tlsConfPtr.CertificatePath
@@ -293,13 +297,13 @@ func (m *tlsManager) reload(ctx context.Context) {
 	if err != nil {
 		m.logger.ErrorContext(ctx, "checking certificate file", slogutil.KeyError, err)
 
-		return
+		return err
 	}
 
-	if fi.ModTime().UTC().Equal(m.certLastMod) {
+	if fi.ModTime().UTC().Equal(m.certLastMod) && path == "" {
 		m.logger.InfoContext(ctx, "certificate file is not modified")
 
-		return
+		return nil
 	}
 
 	m.logger.InfoContext(ctx, "certificate file is modified")
@@ -311,14 +315,17 @@ func (m *tlsManager) reload(ctx context.Context) {
 	if err != nil {
 		m.logger.WarnContext(ctx, "reloading interrupted", slogutil.KeyError, err)
 
-		return
+		return err
 	}
 
+	if path != "" && status.WarningValidation != "" {
+		return fmt.Errorf("managed TLS: %s", status.WarningValidation)
+	}
 	err = m.updateTLSCert(&extTLSConf)
 	if err != nil {
 		m.logger.WarnContext(ctx, "failed to update tls certificate", slogutil.KeyError, err)
 
-		return
+		return err
 	}
 
 	extTLSConf.Status = *status
@@ -331,6 +338,7 @@ func (m *tlsManager) reload(ctx context.Context) {
 	if m.tlsCert != nil {
 		m.web.httpsServer.replaceCertificate(*m.tlsCert)
 	}
+	return nil
 }
 
 // loadTLSConfig loads and validates the TLS configuration.  It also sets
@@ -806,7 +814,10 @@ func parsePrivateKey(der []byte) (key crypto.PrivateKey, typ string, err error) 
 
 // unmarshalTLS handles base64-encoded certificates transparently.
 func unmarshalTLS(r *http.Request) (data tlsConfigSettingsExt, err error) {
-	data = tlsConfigSettingsExt{}
+	// Partial clients must not accidentally expose the admin UI again.
+	config.RLock()
+	data.HTTPSDoHOnly = config.TLS.HTTPSDoHOnly
+	config.RUnlock()
 	err = json.NewDecoder(r.Body).Decode(&data)
 	if err != nil {
 		return data, fmt.Errorf("failed to parse new TLS config json: %w", err)
